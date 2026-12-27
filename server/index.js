@@ -832,6 +832,8 @@ Read "status":
 
 If the wait ends with "open", call the same poll URL again. Keep waiting while the work depends on the answer.
 
+Do not stop and do not end your turn while a request is open. Call the poll URL again and again until ${name} answers. The next poll returns the answer at once, then continue the work. If you send an approval or a question, always wait for the answer with the poll URL before you stop.
+
 "finished", "info", and "error" go to the inbox. They do not need a poll.
 
 IF A CALL FAILS
