@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
+  Bot,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -20,13 +21,38 @@ import {
   Zap,
 } from 'lucide-react';
 import { copyText } from '../lib/copy';
-import type { NotificationType } from '../types';
+import { timeAgo } from '../lib/time';
+import type { AgentNotification, NotificationType } from '../types';
 
 interface ConnectPageProps {
   apiKey: string;
   origin: string;
+  notifications: AgentNotification[];
   onRotate: () => Promise<void>;
   onTest: (type: 'approval' | 'question' | 'finished') => Promise<void>;
+}
+
+interface ConnectedAgent {
+  name: string;
+  lastSentAt: number;
+  count: number;
+}
+
+function listConnectedAgents(notifications: AgentNotification[]): ConnectedAgent[] {
+  const byName = new Map<string, ConnectedAgent>();
+  for (const item of notifications) {
+    const name = item.source.trim();
+    // Sample requests come from the test buttons, not from an agent.
+    if (!name || name === 'Relay demo') continue;
+    const found = byName.get(name);
+    if (found) {
+      found.count += 1;
+      if (item.createdAt > found.lastSentAt) found.lastSentAt = item.createdAt;
+    } else {
+      byName.set(name, { name, lastSentAt: item.createdAt, count: 1 });
+    }
+  }
+  return [...byName.values()].sort((a, b) => b.lastSentAt - a.lastSentAt);
 }
 
 const TYPE_ROWS: { type: NotificationType; label: string; text: string }[] = [
@@ -69,7 +95,8 @@ function typeIcon(type: NotificationType) {
   return Info;
 }
 
-export function ConnectPage({ apiKey, origin, onRotate, onTest }: ConnectPageProps) {
+export function ConnectPage({ apiKey, origin, notifications, onRotate, onTest }: ConnectPageProps) {
+  const connectedAgents = listConnectedAgents(notifications);
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [rotateConfirm, setRotateConfirm] = useState(false);
@@ -386,6 +413,49 @@ curl -sS '${origin}/api/notifications/<id>?wait=25' \\
           <pre className="code-block code-block-small" tabIndex={0}>
             <code>{replySnippet}</code>
           </pre>
+        </section>
+
+        <section className="panel agents-panel">
+          <div className="panel-head">
+            <span className="panel-icon panel-icon-accent">
+              <Bot size={18} />
+            </span>
+            <div>
+              <h2>Connected agents</h2>
+              <p>Each agent that sent a message to Relay, with the time of its last message.</p>
+            </div>
+          </div>
+
+          {connectedAgents.length === 0 ? (
+            <p className="agents-empty">
+              No agents yet. Give your agent link to an agent. When it sends its first message, its name shows here.
+            </p>
+          ) : (
+            <ul className="agent-list">
+              {connectedAgents.map((agent) => (
+                <li className="agent-row" key={agent.name}>
+                  <span className="agent-avatar" aria-hidden="true">
+                    <Bot size={17} />
+                  </span>
+                  <span className="agent-copy">
+                    <strong>{agent.name}</strong>
+                    <small>
+                      {agent.count === 1 ? '1 message' : `${agent.count} messages`}
+                    </small>
+                  </span>
+                  <span className="agent-time" title="Time of the last message">
+                    Last message {timeAgo(agent.lastSentAt)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <p className="panel-note">
+            <Info size={14} />
+            An agent picks this name in the <code>source</code> field of its message. This list shows who has sent
+            recently. It does not show if an agent is online now.
+          </p>
         </section>
 
         <section className="panel types-panel">

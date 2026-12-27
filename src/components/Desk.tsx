@@ -558,7 +558,13 @@ export function Desk({ auth, onSignedOut, onApiKeyChange }: DeskProps) {
               onAlerts={openAlerts}
             />
           ) : (
-            <ConnectPage apiKey={auth.apiKey ?? ''} origin={origin} onRotate={rotateKey} onTest={handleTest} />
+            <ConnectPage
+              apiKey={auth.apiKey ?? ''}
+              origin={origin}
+              notifications={notifications}
+              onRotate={rotateKey}
+              onTest={handleTest}
+            />
           )}
         </div>
       </main>
