@@ -96,6 +96,10 @@ function seedSettingsFromEnv() {
     }
     setSetting(key, value);
   }
+  // A seeded passcode without an agent key would leave the Connect page empty.
+  if (getSetting('passcode_hash') && !getSetting('api_key')) {
+    setSetting('api_key', newApiKey());
+  }
 }
 
 seedSettingsFromEnv();
