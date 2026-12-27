@@ -12,6 +12,12 @@ services:
         value: production
       - key: RELAY_DATA_DIR
         value: /data
+      # First-time setup needs this key. Render generates a random value and
+      # keeps it across restarts. Copy it from the service's Environment tab
+      # into the setup form. Without it, nobody can claim the inbox after a
+      # free-plan database reset.
+      - key: RELAY_SETUP_KEY
+        generateValue: true
 
     # Free services on Render cannot attach a disk. Files in /data are lost
     # when the service restarts, redeploys, or wakes after 15 idle minutes.

@@ -17,12 +17,14 @@ import { Brand } from './Brand';
 
 interface AuthScreenProps {
   initialMode: 'setup' | 'login';
+  setupKeyRequired?: boolean;
   onDone: (auth: AuthState) => void;
 }
 
-export function AuthScreen({ initialMode, onDone }: AuthScreenProps) {
+export function AuthScreen({ initialMode, setupKeyRequired = false, onDone }: AuthScreenProps) {
   const [mode, setMode] = useState<'setup' | 'login'>(initialMode);
   const [name, setName] = useState('');
+  const [setupKey, setSetupKey] = useState('');
   const [passcode, setPasscode] = useState('');
   const [confirm, setConfirm] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
@@ -46,6 +48,10 @@ export function AuthScreen({ initialMode, onDone }: AuthScreenProps) {
     setCanSwitchToLogin(false);
 
     if (isSetup) {
+      if (setupKeyRequired && !setupKey.trim()) {
+        setError('Enter the setup key from your host settings.');
+        return;
+      }
       if (!name.trim()) {
         setError('Tell Relay what to call you.');
         return;
@@ -68,7 +74,7 @@ export function AuthScreen({ initialMode, onDone }: AuthScreenProps) {
       const result = isSetup
         ? await api<AuthState>('/api/auth/setup', {
             method: 'POST',
-            body: { name: name.trim(), passcode },
+            body: { name: name.trim(), passcode, setupKey: setupKey.trim() },
           })
         : await api<AuthState>('/api/auth/login', {
             method: 'POST',
@@ -154,6 +160,22 @@ export function AuthScreen({ initialMode, onDone }: AuthScreenProps) {
           </p>
 
           <form onSubmit={handleSubmit} noValidate>
+            {isSetup && setupKeyRequired && (
+              <div className="field">
+                <label htmlFor="auth-setup-key">Setup key</label>
+                <input
+                  id="auth-setup-key"
+                  type="password"
+                  value={setupKey}
+                  onChange={(event) => setSetupKey(event.target.value)}
+                  placeholder="From your host Environment settings"
+                  autoComplete="off"
+                  maxLength={256}
+                  autoFocus
+                />
+              </div>
+            )}
+
             {isSetup && (
               <div className="field">
                 <label htmlFor="auth-name">Your name</label>

@@ -13,6 +13,9 @@ const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 const COOKIE_NAME = 'relay_session';
+// Optional. When set, first-time setup needs this key. It lives in the host
+// environment, so it survives a database reset on hosts without a disk.
+const SETUP_KEY = (process.env.RELAY_SETUP_KEY || '').trim();
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -88,6 +91,14 @@ function checkPasscode(passcode, stored) {
 
 function newApiKey() {
   return `agt_${crypto.randomBytes(24).toString('hex')}`;
+}
+
+function isValidSetupKey(candidate) {
+  if (!SETUP_KEY) return true;
+  if (typeof candidate !== 'string' || !candidate) return false;
+  const a = Buffer.from(candidate.trim());
+  const b = Buffer.from(SETUP_KEY);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 function parseCookies(header = '') {
@@ -398,14 +409,33 @@ function authResponse(req, res, status = 200) {
 
 app.get('/api/auth/status', (req, res) => {
   const configured = Boolean(getSetting('passcode_hash'));
-  if (!configured) return res.json({ configured: false, authenticated: false });
+  if (!configured) {
+    return res.json({ configured: false, authenticated: false, setupKeyRequired: Boolean(SETUP_KEY) });
+  }
   if (!getSession(req)) return res.json({ configured: true, authenticated: false });
   return authResponse(req, res);
 });
 
+const setupAttempts = new Map();
+
 app.post('/api/auth/setup', (req, res) => {
   if (getSetting('passcode_hash')) {
     return res.status(409).json({ error: 'Relay is already set up. Sign in with your passcode.' });
+  }
+  if (SETUP_KEY) {
+    const ip = req.ip || 'local';
+    const now = Date.now();
+    const attempt = setupAttempts.get(ip);
+    if (attempt && attempt.resetAt > now && attempt.count >= 8) {
+      return res.status(429).json({ error: 'Too many tries. Wait a few minutes and try again.' });
+    }
+    if (!isValidSetupKey(req.body?.setupKey)) {
+      const current = attempt && attempt.resetAt > now ? attempt : { count: 0, resetAt: now + 10 * 60 * 1000 };
+      current.count += 1;
+      setupAttempts.set(ip, current);
+      return res.status(403).json({ error: 'Enter the correct setup key from your host settings.' });
+    }
+    setupAttempts.delete(ip);
   }
   const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
   const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';

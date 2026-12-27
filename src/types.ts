@@ -22,6 +22,7 @@ export interface AgentNotification {
 export interface AuthState {
   configured: boolean;
   authenticated: boolean;
+  setupKeyRequired?: boolean;
   user?: { name: string };
   apiKey?: string;
 }

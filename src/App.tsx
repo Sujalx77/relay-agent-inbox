@@ -59,7 +59,13 @@ export default function App() {
   }
 
   if (!auth.configured) {
-    return <AuthScreen initialMode="setup" onDone={setAuth} />;
+    return (
+      <AuthScreen
+        initialMode="setup"
+        setupKeyRequired={Boolean(auth.setupKeyRequired)}
+        onDone={setAuth}
+      />
+    );
   }
 
   if (!auth.authenticated) {
