@@ -28,6 +28,39 @@ You need a GitHub account, a Render account, and access to this repo. If you for
 9. Open the **Connect** page. Click **Copy link** on the agent link. Send that link to your AI agent chat.
 10. Tell the agent what to do in its own chat. Tell it to use Relay for approvals, questions and updates.
 
+## Android app
+
+Relay has an Android app in the `android/` folder. It is a small Trusted Web Activity wrapper. It opens your Relay site in full screen, with the Relay icon on your home screen. It uses Chrome on the phone for the page and for push alerts.
+
+### Install the APK
+
+1. Open the [Releases page](https://github.com/Sujalx77/relay-agent-inbox/releases).
+2. Under the newest release, tap **Relay-x.y.z.apk** to download it.
+3. Open the file on your phone. If Android asks, allow **Install unknown apps** for your browser or Files app.
+4. Open **Relay** from your home screen. Sign in with your passcode.
+
+Notes:
+
+- The app opens `https://relay-agent-inbox.onrender.com/`. If you host Relay at another address, change `launch_url` and the host in `android/app/src/main/res/values/strings.xml`, then rebuild.
+- After you install, Chrome checks `/.well-known/assetlinks.json` on your site. When the check passes, the app opens without a browser bar. Relay serves this file from `server/index.js`. Its fingerprint is the SHA-256 of the APK signing key. If you re-sign the APK, update `RELAY_ANDROID_FINGERPRINT` in Render or the default in `server/index.js`.
+- This is not on the Google Play Store. To publish there, you need a Play Console account (one-time $25) and an Android App Bundle (`.aab`) built from the same project.
+
+### Build the APK yourself
+
+Push a tag like `v1.1.0` to run the GitHub Actions workflow **Build Android APK**. It builds a signed APK and attaches it to the release.
+
+The workflow needs these repo secrets: `ANDROID_KEYSTORE_BASE64` (base64 of the `.jks` file), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`.
+
+To build on a PC with JDK 17, the Android SDK (platform 34) and Gradle 8.8:
+
+```bash
+RELAY_KEYSTORE_FILE=/path/relay-release.jks \
+RELAY_KEYSTORE_PASSWORD=... RELAY_KEY_PASSWORD=... RELAY_KEY_ALIAS=relay \
+gradle -p android assembleRelease
+```
+
+The APK lands in `android/app/build/outputs/apk/release/app-release.apk`.
+
 ## Make the account survive a restart (free plan)
 
 A free Render service has no disk. On a restart or redeploy, Relay starts with an empty database. You can keep your passcode, your agent key and your login across a restart by putting them in environment variables.

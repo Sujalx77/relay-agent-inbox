@@ -864,6 +864,31 @@ app.get('/agent/:token', (req, res) => {
   return res.send(buildAgentGuide(origin, token));
 });
 
+/* ----------------------------- Android app link -------------------------- */
+
+// Ties the Android app (com.sujalx77.relay) to this site so it opens without
+// browser bars. The fingerprint is the SHA-256 of the APK signing key. It is
+// public data. Override it with RELAY_ANDROID_FINGERPRINT when you re-sign.
+const ANDROID_PACKAGE = 'com.sujalx77.relay';
+const ANDROID_FINGERPRINT = (
+  process.env.RELAY_ANDROID_FINGERPRINT ||
+  'B0:0C:F6:34:D8:F2:2A:32:A4:3D:21:22:D7:F3:7C:FA:7A:C8:0E:B0:82:6E:72:49:51:B5:7F:B1:72:42:BD:FB'
+).trim();
+
+app.get('/.well-known/assetlinks.json', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.json([
+    {
+      relation: ['delegate_permission/common.handle_all_urls'],
+      target: {
+        namespace: 'android_app',
+        package_name: ANDROID_PACKAGE,
+        sha256_cert_fingerprints: [ANDROID_FINGERPRINT],
+      },
+    },
+  ]);
+});
+
 /* -------------------------------- Fallback ------------------------------- */
 
 app.use('/api', (req, res) => {

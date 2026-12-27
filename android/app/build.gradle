@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+}
+
+def keystorePath = System.getenv('RELAY_KEYSTORE_FILE')
+def hasReleaseKey = keystorePath && file(keystorePath).exists()
+
+android {
+    namespace 'com.sujalx77.relay'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.sujalx77.relay'
+        minSdk 21
+        targetSdk 34
+        versionCode 2
+        versionName '1.1.0'
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseKey) {
+                storeFile file(keystorePath)
+                storePassword System.getenv('RELAY_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('RELAY_KEY_ALIAS') ?: 'relay'
+                keyPassword System.getenv('RELAY_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (hasReleaseKey) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+}
