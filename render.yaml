@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: relay-agent-inbox
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: RELAY_DATA_DIR
+        value: /data
+
+    # Free services on Render cannot attach a disk. Files in /data are lost
+    # when the service restarts, redeploys, or wakes after 15 idle minutes.
+    #
+    # To keep your passcode, agent key, push subscriptions and messages:
+    # 1. Change plan: free to plan: starter (paid, about $7/month).
+    # 2. Remove the '#' marks from the four disk lines below.
+    # disk:
+    #   name: relay-data
+    #   mountPath: /data
+    #   sizeGB: 1
