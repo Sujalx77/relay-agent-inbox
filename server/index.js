@@ -800,7 +800,8 @@ JSON fields:
   body     Optional. One or two sentences. 3000 characters or less.
   details  Optional. Full context or plan. Up to 12000 characters. Use this for approvals and questions so ${name} can see what you plan to do.
   risk     Optional for approvals. low, medium, or high.
-  source   Optional. The name of your agent or app. 60 characters or less.
+  source   Your own clear agent name. Always set it. 60 characters or less. The owner sees this name in the "Connected agents" list on the Connect page. If you leave it out, Relay uses "AI agent", and the owner cannot tell your messages apart from other agents.
+           Example: "source": "Claude Code" or "source": "GitHub helper".
 
 Example:
 curl -sS -X POST '${origin}/api/notifications' \\
