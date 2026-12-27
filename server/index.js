@@ -16,6 +16,14 @@ const COOKIE_NAME = 'relay_session';
 // Optional. When set, first-time setup needs this key. It lives in the host
 // environment, so it survives a database reset on hosts without a disk.
 const SETUP_KEY = (process.env.RELAY_SETUP_KEY || '').trim();
+// Optional. Seeds the account settings on boot. They live in the host
+// environment, so a database reset on hosts without a disk does not lock the
+// owner out or break existing agent links.
+const ENV_PASSCODE_HASH = (process.env.RELAY_PASSCODE_HASH || '').trim();
+const ENV_API_KEY = (process.env.RELAY_API_KEY || '').trim();
+const ENV_USER_NAME = (process.env.RELAY_USER_NAME || '').trim().slice(0, 40);
+// Optional. Signs session cookies so they stay valid after a database reset.
+const SESSION_SECRET = (process.env.RELAY_SESSION_SECRET || '').trim();
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -31,6 +39,10 @@ db.exec(`
     token_hash TEXT PRIMARY KEY,
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS revoked_sessions (
+    token_hash TEXT PRIMARY KEY,
+    revoked_at INTEGER NOT NULL
   );
   CREATE TABLE IF NOT EXISTS notifications (
     id TEXT PRIMARY KEY,
@@ -69,6 +81,24 @@ function setSetting(key, value) {
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
   ).run(key, value);
 }
+
+function seedSettingsFromEnv() {
+  const entries = [
+    ['passcode_hash', ENV_PASSCODE_HASH],
+    ['api_key', ENV_API_KEY],
+    ['user_name', ENV_USER_NAME],
+  ];
+  for (const [key, value] of entries) {
+    if (!value) continue;
+    if (key === 'passcode_hash' && !/^[0-9a-f]+:[0-9a-f]+$/i.test(value)) {
+      console.warn('RELAY_PASSCODE_HASH is not in salt:hash form. Ignoring it.');
+      continue;
+    }
+    setSetting(key, value);
+  }
+}
+
+seedSettingsFromEnv();
 
 /* ------------------------------- Security ------------------------------- */
 
@@ -117,13 +147,35 @@ function isSecureRequest(req) {
   return Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
 }
 
+function sessionCookieValue(exp) {
+  if (!SESSION_SECRET) return crypto.randomBytes(32).toString('hex');
+  const payload = `${exp}.${crypto.randomBytes(16).toString('hex')}`;
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('hex');
+  return `${payload}.${sig}`;
+}
+
+function isSignedSessionValid(token) {
+  if (!SESSION_SECRET) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [expRaw, nonce, sig] = parts;
+  const exp = Number(expRaw);
+  if (!Number.isFinite(exp) || exp < Date.now()) return null;
+  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(`${expRaw}.${nonce}`).digest('hex');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return exp;
+}
+
 function createSession(req, res) {
-  const token = crypto.randomBytes(32).toString('hex');
   const now = Date.now();
+  const expiresAt = now + SESSION_MS;
+  const token = sessionCookieValue(expiresAt);
   db.prepare('INSERT INTO sessions (token_hash, created_at, expires_at) VALUES (?, ?, ?)').run(
     sha256(token),
     now,
-    now + SESSION_MS
+    expiresAt
   );
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
@@ -137,9 +189,15 @@ function createSession(req, res) {
 function getSession(req) {
   const token = parseCookies(req.headers.cookie)[COOKIE_NAME];
   if (!token) return null;
-  const row = db.prepare('SELECT * FROM sessions WHERE token_hash = ?').get(sha256(token));
-  if (!row || row.expires_at < Date.now()) return null;
-  return row;
+  const tokenHash = sha256(token);
+  const revoked = db.prepare('SELECT 1 FROM revoked_sessions WHERE token_hash = ?').get(tokenHash);
+  if (revoked) return null;
+  const row = db.prepare('SELECT * FROM sessions WHERE token_hash = ?').get(tokenHash);
+  if (row) return row.expires_at < Date.now() ? null : row;
+  // A signed cookie stays valid when the database was reset.
+  const exp = isSignedSessionValid(token);
+  if (exp === null) return null;
+  return { token_hash: tokenHash, expires_at: exp };
 }
 
 function sessionAuth(req, res, next) {
@@ -486,6 +544,12 @@ app.post('/api/auth/logout', (req, res) => {
   const session = getSession(req);
   if (session) {
     db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(session.token_hash);
+    // A signed session cookie cannot be deleted from the browser's copy, so
+    // keep its hash here and reject it on later requests.
+    db.prepare('INSERT OR IGNORE INTO revoked_sessions (token_hash, revoked_at) VALUES (?, ?)').run(
+      session.token_hash,
+      Date.now()
+    );
     // A signed-out device must stop getting alerts. Only its own session can remove one.
     if (typeof req.body?.endpoint === 'string' && req.body.endpoint) {
       db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(req.body.endpoint);

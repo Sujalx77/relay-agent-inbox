@@ -18,6 +18,19 @@ services:
       # free-plan database reset.
       - key: RELAY_SETUP_KEY
         generateValue: true
+      # Signs session cookies. Render keeps it across restarts, so a database
+      # reset does not log you out.
+      - key: RELAY_SESSION_SECRET
+        generateValue: true
+      # Optional. Keep your passcode and agent link across a free-plan database
+      # reset. Generate the hash locally with: npm run passcode-hash -- "your passcode"
+      # then paste it here. Paste your agent key from the Connect page here too.
+      - key: RELAY_PASSCODE_HASH
+        sync: false
+      - key: RELAY_API_KEY
+        sync: false
+      - key: RELAY_USER_NAME
+        sync: false
 
     # Free services on Render cannot attach a disk. Files in /data are lost
     # when the service restarts, redeploys, or wakes after 15 idle minutes.
