@@ -81,6 +81,7 @@ export function Desk({ auth, onSignedOut, onApiKeyChange }: DeskProps) {
   const seenSseRef = useRef<Set<string>>(new Set());
   const installPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
   const testPendingRef = useRef(false);
+  const reconnectRef = useRef<() => void>(() => undefined);
 
   const toast = useCallback((message: string, tone: ToastTone = 'info') => {
     const id = (toastSeqRef.current += 1);
@@ -196,15 +197,17 @@ export function Desk({ auth, onSignedOut, onApiKeyChange }: DeskProps) {
     };
   }, [decide, onSignedOut, toast]);
 
-  /* Real-time updates from the server. */
+  /* Real-time updates from the server. Reconnects by itself after sleep, background or network loss. */
   useEffect(() => {
     if (typeof EventSource === 'undefined') {
       setLive(false);
       return;
     }
-    const source = new EventSource('/api/events');
-    source.onopen = () => setLive(true);
-    source.onerror = () => setLive(false);
+    let source: EventSource | null = null;
+    let retryTimer = 0;
+    let retryDelay = 1000;
+    let closed = false;
+    let openedOnce = false;
 
     const handleCreated = (event: Event) => {
       let item: AgentNotification;
@@ -268,17 +271,69 @@ export function Desk({ auth, onSignedOut, onApiKeyChange }: DeskProps) {
       setSelectedId((previous) => (previous === id ? null : previous));
     };
 
-    source.addEventListener('created', handleCreated);
-    source.addEventListener('updated', handleUpdated);
-    source.addEventListener('deleted', handleDeleted);
+    const connect = () => {
+      if (closed) return;
+      window.clearTimeout(retryTimer);
+      if (source) {
+        source.onopen = null;
+        source.onerror = null;
+        source.removeEventListener('created', handleCreated);
+        source.removeEventListener('updated', handleUpdated);
+        source.removeEventListener('deleted', handleDeleted);
+        source.close();
+      }
+      const next = new EventSource('/api/events');
+      source = next;
+      next.onopen = () => {
+        if (closed || source !== next) return;
+        retryDelay = 1000;
+        setLive(true);
+        // Catch up on anything that arrived while the app was away.
+        if (openedOnce) void refresh();
+        openedOnce = true;
+      };
+      next.onerror = () => {
+        if (closed || source !== next) return;
+        setLive(false);
+        next.onopen = null;
+        next.onerror = null;
+        next.close();
+        retryTimer = window.setTimeout(() => {
+          retryDelay = Math.min(retryDelay * 2, 10000);
+          connect();
+        }, retryDelay);
+      };
+      next.addEventListener('created', handleCreated);
+      next.addEventListener('updated', handleUpdated);
+      next.addEventListener('deleted', handleDeleted);
+    };
+
+    reconnectRef.current = connect;
+    connect();
 
     return () => {
-      source.removeEventListener('created', handleCreated);
-      source.removeEventListener('updated', handleUpdated);
-      source.removeEventListener('deleted', handleDeleted);
-      source.close();
+      closed = true;
+      reconnectRef.current = () => undefined;
+      window.clearTimeout(retryTimer);
+      if (source) {
+        source.onopen = null;
+        source.onerror = null;
+        source.removeEventListener('created', handleCreated);
+        source.removeEventListener('updated', handleUpdated);
+        source.removeEventListener('deleted', handleDeleted);
+        source.close();
+      }
     };
-  }, [toast]);
+  }, [refresh, toast]);
+
+  const resyncPush = useCallback(async () => {
+    const state = await readPushState();
+    updatePushState(state);
+    if (state === 'on') {
+      const stillOn = await syncExistingSubscription();
+      if (!stillOn) updatePushState('off');
+    }
+  }, [updatePushState]);
 
   /* Push status for this device. */
   useEffect(() => {
@@ -297,20 +352,26 @@ export function Desk({ auth, onSignedOut, onApiKeyChange }: DeskProps) {
     };
   }, [updatePushState]);
 
-  /* Sync when the tab wakes up, because mobile browsers pause background connections. */
+  /* Sync when the app wakes up, because Android pauses background connections. */
   useEffect(() => {
     function handleWake() {
       if (document.visibilityState !== 'visible') return;
       setNow(Date.now());
       void refresh();
+      void resyncPush();
+      reconnectRef.current();
     }
     document.addEventListener('visibilitychange', handleWake);
     window.addEventListener('focus', handleWake);
+    window.addEventListener('online', handleWake);
+    window.addEventListener('pageshow', handleWake);
     return () => {
       document.removeEventListener('visibilitychange', handleWake);
       window.removeEventListener('focus', handleWake);
+      window.removeEventListener('online', handleWake);
+      window.removeEventListener('pageshow', handleWake);
     };
-  }, [refresh]);
+  }, [refresh, resyncPush]);
 
   /* Keep "4m ago" labels fresh. */
   useEffect(() => {

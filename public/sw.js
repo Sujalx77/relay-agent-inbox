@@ -1,4 +1,4 @@
-const CACHE = 'relay-shell-v2';
+const CACHE = 'relay-shell-v3';
 const SHELL = ['/', '/manifest.json', '/favicon.svg', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -51,6 +51,40 @@ self.addEventListener('push', (event) => {
     data: { id: data.id, type: data.type, url: data.url || (data.id ? `/?open=${data.id}` : '/') },
   };
   event.waitUntil(self.registration.showNotification(data.title || 'Relay', options));
+});
+
+function pushKeyToBytes(value) {
+  const padding = '='.repeat((4 - (value.length % 4)) % 4);
+  const base64 = (value + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+/* Chrome can replace a push subscription. Register the new one so alerts keep working in the background. */
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const keyRes = await fetch('/api/push/key', { credentials: 'include' });
+        if (!keyRes.ok) return;
+        const { publicKey } = await keyRes.json();
+        const subscription = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: pushKeyToBytes(publicKey),
+        });
+        await fetch('/api/push/subscribe', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subscription: subscription.toJSON() }),
+        });
+      } catch {
+        // The next app open will sync the subscription again.
+      }
+    })()
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {

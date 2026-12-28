@@ -697,25 +697,31 @@ app.post('/api/push/unsubscribe', sessionAuth, (req, res) => {
 /* ------------------------------ Realtime feed ---------------------------- */
 
 app.get('/api/events', sessionAuth, (req, res) => {
-  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
   res.setHeader('X-Accel-Buffering', 'no');
+  req.socket?.setTimeout?.(0);
+  req.socket?.setKeepAlive?.(true);
   res.flushHeaders?.();
-  res.write(': connected\n\n');
+  // Tell the browser to come back fast, and keep the line warm so a dead
+  // mobile connection is found quickly.
+  res.write('retry: 2000\n\n: connected\n\n');
   sseClients.add(res);
-  const timer = setInterval(() => {
-    try {
-      res.write(': ping\n\n');
-    } catch {
-      clearInterval(timer);
-      sseClients.delete(res);
-    }
-  }, 20000);
-  req.on('close', () => {
+  const cleanup = () => {
     clearInterval(timer);
     sseClients.delete(res);
-  });
+  };
+  const timer = setInterval(() => {
+    try {
+      if (res.writableEnded) throw new Error('closed');
+      res.write(': ping\n\n');
+    } catch {
+      cleanup();
+    }
+  }, 15000);
+  req.on('close', cleanup);
+  res.on('error', cleanup);
 });
 
 /* ------------------------------ Test alerts ------------------------------ */
